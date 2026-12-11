@@ -603,7 +603,7 @@ func hurt(dmg: int, from: Vector3) -> bool:
 		Game.combat.main.shake(0.25)
 	if Game.state["hp"] <= 0:
 		state = "dead"
-		if model is KayChar:
+		if model is KayChar or model is Chibi:
 			model.action("Death_A", 1.0, true)
 		else:
 			var tw := create_tween()

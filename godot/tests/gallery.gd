@@ -35,19 +35,20 @@ func _ready() -> void:
 		Models.hero("elf", Game.ROBE_COLORS[2], Game.HAIR_COLORS[4], true),
 		Models.hero("witch", Game.ROBE_COLORS[3], Game.HAIR_COLORS[0], false),
 		Models.hero("elf", Game.ROBE_COLORS[4], Game.HAIR_COLORS[3], false),
+		Models.hero("fairy", Game.ROBE_COLORS[2], Game.HAIR_COLORS[0], false),
 	]
 	var i := 0
 	for m in models:
-		m.position = Vector3(-3.2 + i * 1.6, 0, 0)
+		m.position = Vector3(-3.4 + i * 1.36, 0, 0)
 		m.rotation_degrees.y = 0
 		add_child(m)
 		i += 1
 	await get_tree().process_frame
 	var cam := Camera3D.new()
 	cam.fov = 40
-	cam.position = Vector3(0, 1.6, 5.2)
+	cam.position = Vector3(0, 1.7, 5.6)
 	add_child(cam)
-	cam.look_at(Vector3(0, 1.1, 0))
+	cam.look_at(Vector3(0, 0.85, 0))
 	for f in 20:
 		await get_tree().process_frame
 	get_viewport().get_texture().get_image().save_png("user://gallery.png")

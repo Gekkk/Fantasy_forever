@@ -526,6 +526,9 @@ static func outline(root: Node, width := 0.02, col := Color(0.30, 0.20, 0.40)) -
 		_mats[key] = m
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
+		# Tiny details (eyes, brows, buttons) stay crisp without a rim.
+		if mi.mesh and mi.mesh.get_aabb().size.length() * mi.global_transform.basis.get_scale().x < 0.14:
+			continue
 		var mat := mi.material_override
 		# Skip see-through parts (wings, glows) so they stay soft.
 		if mat is ShaderMaterial and (mat as ShaderMaterial).shader == shader("toon_alpha"):

@@ -153,7 +153,7 @@ func add_npc(id: String, model: ModelAnim, pos: Vector3, rot_y: float, prompt: S
 	model.position = pos
 	model.rotation_degrees.y = rot_y
 	add_child(model)
-	if not model is KayChar:
+	if not (model is KayChar or model is Chibi):
 		Art.outline(model, 0.022)
 	npcs[id] = model
 	add_interactable(id, pos, radius, prompt)

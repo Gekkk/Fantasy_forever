@@ -47,32 +47,20 @@ static func humanoid(spec: Dictionary) -> ModelAnim:
 
 
 ## Maps an old-style NPC spec onto a rigged KayKit character with its colors.
+## Townspeople: the same hand-built villager style as the hero.
 static func kay_humanoid(spec: Dictionary) -> ModelAnim:
-	var hat: String = spec.get("hat", "")
 	var extras: Array = spec.get("extras", [])
-	var char := "Rogue"
-	if hat == "helmet":
-		char = "Knight"
-	elif extras.has("beard"):
-		char = "Barbarian"
-	elif hat == "wizard" or hat == "witch":
-		char = "Mage"
-	elif spec.get("hair_style", "") == "none" or extras.has("hood"):
-		char = "Rogue_Hooded"
-	var opts := {"items": [], "robe": spec.get("robe", Color("c9b6ec")), "scale": 0.8 * float(spec.get("scale", 1.0)),
-		"wings": extras.has("wings"), "idle": spec.get("idle", "Idle")}
-	if spec.has("hair"):
-		opts["hair"] = spec["hair"]
-	if spec.has("hat_color") and char == "Mage":
-		opts["robe"] = spec["hat_color"]
-	if extras.has("wand"):
-		opts["wand"] = true
-	var girl := String(spec.get("hair_style", "")) in ["long", "bun", "pigtails", "bob"] and not extras.has("beard")
 	var hs: String = spec.get("hair_style", "short")
-	opts["head"] = {"hair": spec.get("hair", Color("6b4a3a")), "hair_style": hs, "girl": girl, "hat": spec.get("hat", "none"),
-		"hat_color": spec.get("hat_color", (spec.get("robe", Color("8f6ee8")) as Color).darkened(0.2)), "accent": spec.get("accent", Color("ffd36b")),
-		"extras": extras}
-	return KayChar.make(char, opts)
+	var girl := hs in ["long", "bun", "pigtails", "bob"] and not extras.has("beard")
+	var c := spec.duplicate()
+	c["girl"] = girl
+	if hs == "none":
+		c["hair_style"] = "none" if spec.get("hat", "") != "" else "short"
+	c["hat_color"] = spec.get("hat_color", (spec.get("robe", Color("8f6ee8")) as Color).darkened(0.2))
+	c["scale"] = 0.92 * float(spec.get("scale", 1.0))
+	if extras.has("wand"):
+		c["weapon"] = "wand"
+	return Chibi.make(c)
 
 
 static func classic_humanoid(spec: Dictionary) -> ModelAnim:
@@ -287,25 +275,25 @@ static func cute_head(spec: Dictionary) -> Node3D:
 
 ## The player's hero, driven by the saved style and colors.
 static func hero(style: String, robe: Color, hair: Color, girl := true) -> ModelAnim:
-	var head := {"hair": hair, "girl": girl, "accent": Color("ffd36b")}
+	var c := {"robe": robe, "hair": hair, "girl": girl, "accent": Color("ffd36b"), "scale": 1.05}
 	match style:
 		"fairy":
-			head["hair_style"] = "twintails" if girl else "bob"
-			head["extras"] = ["flowers"]
-			return KayChar.make("Rogue", {"items": [], "wand": true, "wings": true, "robe": robe, "scale": 0.82, "head": head,
-				"skirt": robe if girl else null})
+			c["hair_style"] = "twintails" if girl else "bob"
+			c["extras"] = ["flowers", "wings"]
+			c["weapon"] = "flower_wand"
+			c["accent"] = Color("ffb3d6")
 		"elf":
-			head["hair_style"] = "long" if girl else "short"
-			head["hat"] = "circlet"
-			head["extras"] = ["ears", "bow"] if girl else ["ears"]
-			return KayChar.make("Rogue", {"items": ["Knife", "Knife_Offhand"], "robe": robe, "scale": 0.82, "head": head,
-				"skirt": robe if girl else null})
+			c["hair_style"] = "long" if girl else "short"
+			c["hat"] = "circlet"
+			c["extras"] = ["ears", "bow", "cape"] if girl else ["ears", "cape"]
+			c["weapon"] = "daggers"
+			c["accent"] = Color("ffe6a0")
 		_:
-			head["hair_style"] = "long" if girl else "short"
-			head["hat"] = "witch"
-			head["hat_color"] = robe.darkened(0.1)
-			return KayChar.make("Mage", {"items": ["1H_Wand"], "robe": robe, "scale": 0.82, "head": head,
-				"skirt": robe if girl else null})
+			c["hair_style"] = "long" if girl else "short"
+			c["hat"] = "witch"
+			c["hat_color"] = robe.darkened(0.12)
+			c["weapon"] = "wand"
+	return Chibi.make(c)
 
 
 ## The old primitive-built hero (kept for reference and tests).
