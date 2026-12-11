@@ -236,3 +236,25 @@ for dk in (-2, -1, 0):  # upper rows overlap the tops of the rows below
 tone = np.random.default_rng(17).uniform(0.88, 1.08, rows * cols)[best_id]
 s = (0.6 + 0.5 * light(smooth(best_h) * 0.8, 3.0)) * tone * (0.94 + 0.1 * fbm(30, 3))
 save("shingles", s, best_m)
+
+# Leaf clumps for the fluffy tree canopies: overlapping rounded leaves,
+# each with a light tip and a darker base (stored in R as shade).
+img = Image.new("L", (N, N), 95)
+d = ImageDraw.Draw(img)
+lr = np.random.default_rng(23)
+for _ in range(1500):
+    x, y = lr.random() * N, lr.random() * N
+    w, h = lr.uniform(30, 46), lr.uniform(19, 28)
+    ang = lr.uniform(0, 180)
+    v_dark, v_light = int(lr.uniform(70, 110)), int(lr.uniform(170, 235))
+    leaf = Image.new("L", (64, 64), 0)
+    ld = ImageDraw.Draw(leaf)
+    ld.ellipse([32 - w / 2, 32 - h / 2, 32 + w / 2, 32 + h / 2], fill=v_dark)
+    ld.ellipse([32 - w / 2 + 3, 32 - h / 2 + 1, 32 + w / 2 - 2, 32 + h / 2 - 4], fill=(v_dark + v_light) // 2)
+    ld.ellipse([32 - w / 4, 32 - h / 2 + 2, 32 + w / 2 - 4, 32], fill=v_light)
+    leaf = leaf.rotate(ang, resample=Image.BICUBIC)
+    for ox in (-N, 0, N):
+        for oy in (-N, 0, N):
+            img.paste(leaf, (int(x + ox - 32), int(y + oy - 32)), leaf.point(lambda v: 255 if v > 0 else 0))
+s = np.asarray(img, np.float32) / 255 * 1.25
+save("leaves", s)

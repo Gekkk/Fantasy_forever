@@ -233,6 +233,96 @@ void fragment() {
 }
 """
 
+## Animal-Crossing-style water: clear turquoise that deepens away from the
+## shore, a soft white foam ring at the edge, drifting caustic ripples and
+## sparkles. shape 0 = round pond (center + radius), 1 = stream band along X.
+const WATER2 := """
+shader_type spatial;
+render_mode blend_mix, cull_back, unshaded, depth_draw_opaque;
+uniform vec4 shallow : source_color = vec4(0.55, 0.92, 0.88, 1.0);
+uniform vec4 deep : source_color = vec4(0.16, 0.6, 0.78, 1.0);
+uniform vec4 foam : source_color = vec4(1.0, 1.0, 1.0, 1.0);
+uniform int shape = 0;
+uniform vec2 center = vec2(0.0);
+uniform vec2 size = vec2(3.0, 3.0);
+uniform float flow = 0.0;
+varying vec3 wpos;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float noise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wpos.xz;
+	vec2 rel = p - center;
+	float edge = shape == 0 ? size.x - length(rel) : size.y - abs(rel.y);
+	vec2 drift = vec2(TIME * (0.25 + flow), TIME * 0.12);
+	float wob = noise(p * 1.7 + drift) - 0.5;
+	// Depth gradient, slightly wobbly so it feels alive.
+	float depth = smoothstep(0.1, shape == 0 ? size.x * 0.75 : size.y * 0.9, edge + wob * 0.25);
+	vec3 col = mix(shallow.rgb, deep.rgb, depth);
+	// Caustic ripples: where two drifting noises meet, thin bright lines.
+	float n1 = noise(p * 2.2 + drift * 1.3);
+	float n2 = noise(p * 2.2 * 1.17 - drift.yx * 1.1 + 7.3);
+	float caustic = smoothstep(0.07, 0.0, abs(n1 - n2));
+	col += vec3(0.75, 1.0, 1.0) * caustic * (0.28 - depth * 0.12);
+	// Foam: a soft white band at the shore plus a faint second ring.
+	float f1 = 1.0 - smoothstep(0.0, 0.28 + wob * 0.18, edge);
+	float f2 = smoothstep(0.5, 0.95, sin(edge * 7.0 - TIME * 1.8)) * (1.0 - smoothstep(0.3, 0.9, edge)) * 0.55;
+	col = mix(col, foam.rgb, clamp(f1 + f2, 0.0, 1.0));
+	// Sparkles.
+	float g = noise(p * 9.0 + vec2(TIME * 0.7, -TIME * 0.5));
+	col += vec3(1.0) * smoothstep(0.88, 0.97, g) * (1.0 - f1) * 0.7;
+	ALBEDO = col;
+	ALPHA = mix(0.72, 0.93, depth) + f1 * 0.07;
+}
+"""
+
+## Fluffy stylized foliage: normals point out from the canopy center (baked
+## into the mesh), shaded with a three-tone ramp and a painted leaf texture,
+## swaying a little in the wind.
+const FOLIAGE := """
+shader_type spatial;
+render_mode cull_back, unshaded;
+uniform vec4 albedo : source_color = vec4(0.5, 0.82, 0.42, 1.0);
+uniform vec4 shade_tint : source_color = vec4(0.35, 0.55, 0.75, 1.0);
+uniform vec4 light_tint : source_color = vec4(1.0, 0.98, 0.7, 1.0);
+uniform sampler2D leaves : filter_linear_mipmap, repeat_enable;
+uniform float leaf_scale = 1.1;
+uniform vec3 sun_dir = vec3(-0.45, 0.75, 0.45);
+uniform float sway = 0.06;
+varying vec3 lpos;
+varying vec3 wnrm;
+void vertex() {
+	lpos = VERTEX;
+	vec3 wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = max(VERTEX.y + 1.0, 0.0);
+	VERTEX.x += sin(TIME * 1.3 + wp.x * 0.35 + wp.z * 0.2) * sway * h;
+	VERTEX.z += cos(TIME * 1.1 + wp.z * 0.3) * sway * 0.6 * h;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec3 n = normalize(wnrm);
+	float ndl = dot(n, normalize(sun_dir));
+	// Three soft bands: shadow, body, sunny top.
+	float body = smoothstep(-0.35, -0.05, ndl);
+	float top = smoothstep(0.45, 0.75, ndl);
+	vec3 base = albedo.rgb * COLOR.rgb;
+	vec3 c = mix(base * shade_tint.rgb * 0.95, base, body);
+	c = mix(c, base * light_tint.rgb * 1.18, top);
+	vec3 bl = pow(abs(n), vec3(3.0));
+	bl /= (bl.x + bl.y + bl.z);
+	float lf = texture(leaves, lpos.zy * leaf_scale).r * bl.x + texture(leaves, lpos.xz * leaf_scale).r * bl.y
+		+ texture(leaves, lpos.xy * leaf_scale).r * bl.z;
+	c *= 0.78 + lf * 0.45;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	ALBEDO = c + light_tint.rgb * rim * 0.12;
+}
+"""
+
 const SKY := """
 shader_type sky;
 uniform vec3 top = vec3(0.12, 0.1, 0.32);
@@ -276,6 +366,8 @@ static func shader(code_name: String) -> Shader:
 			"toon_tex": s.code = TOON_TEX + TOON_LIGHT
 			"slash": s.code = SLASH
 			"outline": s.code = OUTLINE
+			"water2": s.code = WATER2
+			"foliage": s.code = FOLIAGE
 			"toon_tri": s.code = TOON_TRI + TOON_LIGHT
 			"ground": s.code = GROUND + TOON_LIGHT
 			"water": s.code = WATER
@@ -311,6 +403,101 @@ static func slash_mesh(inner: float, outer: float, span: float) -> ArrayMesh:
 	var m := st.commit()
 	_meshes[key] = m
 	return m
+
+
+static func foliage_mat(c: Color, sway := 0.06) -> ShaderMaterial:
+	var key := "foliage|%s|%.2f" % [c.to_html(false), sway]
+	if _mats.has(key):
+		return _mats[key]
+	var m := ShaderMaterial.new()
+	m.shader = shader("foliage")
+	m.set_shader_parameter("albedo", c)
+	m.set_shader_parameter("leaves", surface("leaves"))
+	m.set_shader_parameter("sway", sway)
+	# Pink and warm canopies get a creamy highlight instead of a yellow one.
+	if c.r > c.g:
+		m.set_shader_parameter("light_tint", Color(1.0, 0.95, 0.95))
+		m.set_shader_parameter("shade_tint", Color(0.72, 0.6, 0.85))
+	_mats[key] = m
+	return m
+
+
+## A round, cloud-like canopy: a big core plus leaf clumps, merged into one
+## mesh whose normals mostly point away from the canopy center.
+static func canopy_mesh(variant: int, clumps := 7) -> ArrayMesh:
+	var key := "canopy|%d|%d" % [variant, clumps]
+	if _meshes.has(key):
+		return _meshes[key]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1000 + variant
+	var balls: Array = [[Vector3(0, 0, 0), 1.0]]
+	for i in clumps:
+		var a := TAU * i / clumps + rng.randf_range(-0.3, 0.3)
+		var up := rng.randf_range(-0.15, 0.75)
+		var dir := Vector3(cos(a), up, sin(a)).normalized()
+		balls.append([dir * rng.randf_range(0.6, 0.75), rng.randf_range(0.5, 0.68)])
+	balls.append([Vector3(rng.randf_range(-0.15, 0.15), 0.72, rng.randf_range(-0.15, 0.15)), 0.62])
+	var m := _merge_blobs(balls, Vector3(0, 0.1, 0), 0.7)
+	_meshes[key] = m
+	return m
+
+
+## A tiered cedar: three soft stacked cones.
+static func cedar_mesh() -> ArrayMesh:
+	if _meshes.has("cedar"):
+		return _meshes["cedar"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	var tiers := [[0.0, 1.25, 1.2], [0.85, 0.95, 1.05], [1.6, 0.62, 0.95]]
+	for t in tiers:
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.06
+		cm.bottom_radius = t[1]
+		cm.height = t[2]
+		cm.radial_segments = 20
+		cm.rings = 3
+		var arr := cm.get_mesh_arrays()
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		for i in verts.size():
+			var v: Vector3 = verts[i] + Vector3(0, float(t[0]) + float(t[2]) * 0.5, 0)
+			var out := Vector3(v.x, 0.35, v.z).normalized()
+			st.set_normal((norms[i] * 0.4 + out * 0.6).normalized())
+			st.add_vertex(v)
+		for i in idx:
+			st.add_index(base + i)
+		base += verts.size()
+	var m := st.commit()
+	_meshes["cedar"] = m
+	return m
+
+
+static func _merge_blobs(balls: Array, center: Vector3, blob: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	var sm := SphereMesh.new()
+	sm.radial_segments = 18
+	sm.rings = 10
+	sm.radius = 1.0
+	sm.height = 2.0
+	var arr := sm.get_mesh_arrays()
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+	for b in balls:
+		var c: Vector3 = b[0]
+		var r: float = b[1]
+		for v in verts:
+			var p := c + v * r
+			var n := (v.normalized() * (1.0 - blob) + (p - center).normalized() * blob).normalized()
+			st.set_normal(n)
+			st.add_vertex(p)
+		for i in idx:
+			st.add_index(base + i)
+		base += verts.size()
+	return st.commit()
 
 
 ## A toon material with a painted surface (plaster, brick, shingles...).

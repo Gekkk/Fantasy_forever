@@ -15,6 +15,14 @@ class Batch:
 		groups[key]["x"].append(Transform3D(b, pos))
 		groups[key]["c"].append(color)
 
+	## Adds a mesh drawn with its own material (foliage, etc.).
+	func add_mat(mesh: Mesh, mat: Material, xf: Transform3D, color := Color.WHITE) -> void:
+		var key := "m|%d|%d" % [mesh.get_instance_id(), mat.get_instance_id()]
+		if not groups.has(key):
+			groups[key] = {"mesh": mesh, "emit": 0.0, "x": [], "c": [], "mat": mat}
+		groups[key]["x"].append(xf)
+		groups[key]["c"].append(color)
+
 	## Adds a KayKit prop (see Kit). `variant` recolors leaves ("blossom") or tints ("#ffd0e0").
 	func add_kit(path: String, pos: Vector3, rot_y := 0.0, s := 1.0, variant := "", color := Color.WHITE) -> void:
 		var base := Transform3D(Basis.from_euler(Vector3(0, deg_to_rad(rot_y), 0)).scaled(Vector3.ONE * s), pos)
@@ -177,27 +185,66 @@ func spinner(n: Node3D, speed := 30.0) -> void:
 	_spinners.append([n, speed])
 
 
+## Animal-Crossing-style trees: a slightly bent trunk under a fluffy round
+## canopy (or a tiered cedar), some with fruit. Drawn in batches.
+const LEAF_GREENS := [Color("7fd46a"), Color("6cc85e"), Color("8bdc74"), Color("74cf7a")]
+const FRUITS := [Color("ff5a5a"), Color("ffa040"), Color("ffb39a"), Color("b46ad8")]
+
+
 func tree(pos: Vector3, blossom := false, s := 1.0) -> void:
-	var h := absi(int(pos.x * 7.0 + pos.z * 13.0))
-	var kind := "nature/tree_single_A" if h % 2 == 0 else "nature/tree_single_B"
-	batch.add_kit(kind, pos, float(h % 360), 3.0 * s, "blossom" if blossom else ("autumn" if h % 11 == 0 else ""))
+	_tree_visual(pos, "blossom" if blossom else "", s)
 	Art.collider_round(self, 0.45 * s, 2.0, pos)
 
 
 func pine(pos: Vector3, s := 1.0) -> void:
-	var h := absi(int(pos.x * 5.0 + pos.z * 3.0))
-	batch.add_kit("nature/tree_single_B", pos, float(h % 360), 2.7 * s, "mint" if h % 3 == 0 else "")
+	_tree_visual(pos, "cedar", s)
 	Art.collider_round(self, 0.4 * s, 2.0, pos)
 
 
+func _tree_visual(pos: Vector3, kind := "", s := 1.0) -> void:
+	var h := absi(int(pos.x * 7.13 + pos.z * 13.7))
+	var rot := float(h % 360)
+	var basis := Basis.from_euler(Vector3(0, deg_to_rad(rot), 0))
+	var trunk_col := Color("8f6248")
+	if kind == "cedar":
+		batch.add(Art.cyl(0.13, 0.2, 0.9), trunk_col, pos + Vector3(0, 0.45, 0) * s, Vector3.ZERO, Vector3.ONE * s)
+		var cx := Transform3D(basis.scaled(Vector3.ONE * s * 1.05), pos + Vector3(0, 0.55, 0) * s)
+		batch.add_mat(Art.cedar_mesh(), Art.foliage_mat(Color("4fb58c"), 0.03), cx, Color.WHITE.lerp(Color("c8ffe8"), float(h % 5) * 0.08))
+		return
+	# A trunk with a gentle lean and a little root flare.
+	var lean := Vector3(float(h % 7 - 3) * 2.0, 0, float(h % 5 - 2) * 2.0)
+	batch.add(Art.cyl(0.17, 0.25, 1.7), trunk_col, pos + Vector3(0, 0.85, 0) * s, lean, Vector3.ONE * s)
+	batch.add(Art.cyl(0.25, 0.36, 0.25), trunk_col.darkened(0.08), pos + Vector3(0, 0.12, 0) * s, Vector3.ZERO, Vector3.ONE * s)
+	var col: Color
+	match kind:
+		"blossom": col = Color("ffb6d3")
+		"autumn": col = Color("ffb85a")
+		_: col = LEAF_GREENS[h % LEAF_GREENS.size()]
+	var top := pos + Vector3(lean.x * 0.012, 2.45, lean.z * 0.012) * s
+	var cs := s * (1.05 + float(h % 3) * 0.08)
+	batch.add_mat(Art.canopy_mesh(h % 4), Art.foliage_mat(col), Transform3D(basis.scaled(Vector3(cs, cs * 0.92, cs)), top))
+	# Fruit on about a third of the green trees.
+	if kind == "" and h % 3 == 0:
+		var fruit: Color = FRUITS[(h / 3) % FRUITS.size()]
+		for i in 4:
+			var a := i * 1.7 + float(h % 10)
+			var dp := Vector3(cos(a) * 0.95, -0.2 + (i % 2) * 0.35, sin(a) * 0.95).normalized() * 1.08 * cs
+			batch.add(Art.sphere(0.13), fruit, top + dp, Vector3.ZERO, Vector3.ONE * s, 0.15)
+
+
+## Round, flowering shrubs.
 func bush(pos: Vector3, s := 1.0, flowers := true) -> void:
-	for o in [Vector3(0, 0.35, 0), Vector3(0.35, 0.28, 0.1), Vector3(-0.35, 0.28, -0.05)]:
-		batch.add(Art.sphere(0.42), Color("6cc978"), pos + o * s, Vector3.ZERO, Vector3.ONE * s)
+	var h := absi(int(pos.x * 3.7 + pos.z * 5.3))
+	var xf := Transform3D(Basis.from_euler(Vector3(0, float(h % 360), 0)).scaled(Vector3(0.48, 0.4, 0.48) * s), pos + Vector3(0, 0.36, 0) * s)
+	batch.add_mat(Art.canopy_mesh(4 + h % 2, 5), Art.foliage_mat(Color("6fcd66"), 0.02), xf)
 	if flowers:
 		var fc := [Color("ff8fb8"), Color("ffe27a"), Color("ffffff"), Color("c3a6ff")]
-		for i in 5:
-			var a := i * 1.3
-			batch.add(Art.sphere(0.08), fc[(i + int(pos.x)) % 4], pos + Vector3(cos(a) * 0.45, 0.6 + (i % 2) * 0.15, sin(a) * 0.3 + 0.2) * s)
+		for i in 6:
+			var a := i * 1.05 + float(h % 7)
+			var c: Color = fc[(i + h) % 4]
+			var fp := pos + Vector3(cos(a) * 0.42, 0.52 + (i % 2) * 0.16, sin(a) * 0.36) * s
+			batch.add(Art.sphere(0.075), c, fp, Vector3.ZERO, Vector3(1, 0.6, 1) * s, 0.1)
+			batch.add(Art.sphere(0.03), Color("ffe27a"), fp + Vector3(0, 0.035, 0) * s, Vector3.ZERO, Vector3.ONE * s)
 
 
 func flower_bed(center: Vector3, size: Vector2, count: int) -> void:
@@ -374,7 +421,7 @@ func _build_city() -> void:
 	# ---- Petal Park ----
 	var pond_c := Vector3(6, 0, 8.5)
 	_water_disc(pond_c, 3.0)
-	Art.part(self, Art.torus(2.9, 3.4), Color("d8cfe8"), pond_c + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(1, 1.6, 1))
+	Art.part(self, Art.torus(2.9, 3.4), Color("e6d8c2"), pond_c + Vector3(0, 0.05, 0), Vector3.ZERO, Vector3(1, 1.6, 1))
 	var fountain := Art.node(self, "Fountain", pond_c)
 	Art.part(fountain, Art.cyl(0.7, 0.9, 0.5), Color("e8e0f5"), Vector3(0, 0.25, 0))
 	Art.part(fountain, Art.cyl(0.2, 0.25, 1.1), Color("e8e0f5"), Vector3(0, 0.9, 0))
@@ -649,8 +696,8 @@ func _city_dressing() -> void:
 			0: p = Vector3(rng.randf_range(-58, -45), 0, rng.randf_range(-40, 40))
 			1: p = Vector3(rng.randf_range(45, 58), 0, rng.randf_range(-40, 40))
 			_: p = Vector3(rng.randf_range(-50, 50), 0, rng.randf_range(31.5, 34))
-		var v: String = ["", "", "mint", "blossom", "autumn"][rng.randi() % 5]
-		batch.add_kit("nature/tree_single_A" if rng.randf() < 0.6 else "nature/tree_single_B", p, rng.randf() * 360.0, rng.randf_range(2.6, 4.0), v)
+		var v: String = ["", "", "", "cedar", "cedar", "blossom", "autumn"][rng.randi() % 7]
+		_tree_visual(p, v, rng.randf_range(1.0, 1.5))
 	# A little flower market in the park.
 	for data in [[Vector3(-27.5, 0, 2.6), "flag_red"], [Vector3(-30.5, 0, 2.6), "flag_blue"]]:
 		batch.add_kit("medieval/tent", data[0], 0.0, 4.0, "=#ffc2e0" if data[1] == "flag_red" else "=#c9e0ff")
@@ -708,9 +755,12 @@ func _collectible(cid: String, pos: Vector3, kind: String) -> void:
 
 func _water_disc(c: Vector3, r: float) -> void:
 	var water := MeshInstance3D.new()
-	water.mesh = Art.cyl(r, r, 0.06, 40)
+	water.mesh = Art.cyl(r, r, 0.06, 48)
 	var wm := ShaderMaterial.new()
-	wm.shader = Art.shader("water")
+	wm.shader = Art.shader("water2")
+	wm.set_shader_parameter("shape", 0)
+	wm.set_shader_parameter("center", Vector2(c.x, c.z))
+	wm.set_shader_parameter("size", Vector2(r, r))
 	water.material_override = wm
 	water.position = c + Vector3(0, 0.05, 0)
 	add_child(water)
@@ -722,13 +772,20 @@ func _stream(z: float) -> void:
 	bm.size = Vector3(90, 0.06, 2.6)
 	water.mesh = bm
 	var wm := ShaderMaterial.new()
-	wm.shader = Art.shader("water")
+	wm.shader = Art.shader("water2")
+	wm.set_shader_parameter("shape", 1)
+	wm.set_shader_parameter("center", Vector2(0, z))
+	wm.set_shader_parameter("size", Vector2(45, 1.3))
+	wm.set_shader_parameter("flow", 0.6)
 	water.material_override = wm
 	water.position = Vector3(0, 0.03, z)
 	add_child(water)
-	for x in range(-44, 45, 2):
-		batch.add(Art.sphere(0.35), Color("b8aed0"), Vector3(x + randf() * 0.6, 0.05, z - 1.45), Vector3.ZERO, Vector3(1.4, 0.5, 1))
-		batch.add(Art.sphere(0.35), Color("b8aed0"), Vector3(x + randf() * 0.6, 0.05, z + 1.45), Vector3.ZERO, Vector3(1.4, 0.5, 1))
+	# Soft sandy banks with rounded pebbles, like a river in a cozy village.
+	for side in [-1, 1]:
+		slab(Vector3(90, 0.03, 0.9), Vector3(0, 0.012, z + side * 1.55), Art.ground_mat(Color("f2dfb4"), Color("e8d2a2"), 0, 1.3, Color(0.55, 0.5, 0.58), "dirt", 2.5))
+		for x in range(-44, 45, 3):
+			var px := x + randf() * 1.5
+			batch.add(Art.sphere(0.3), Color("cfc6bc").lerp(Color("b9c4cf"), randf()), Vector3(px, 0.04, z + side * (1.35 + randf() * 0.25)), Vector3(0, randf() * 90, 0), Vector3(1.3, 0.45, 1))
 	var bridges := [-9.0, 14.5]
 	# Colliders between the bridges so you can only cross on them.
 	var edges := [-44.0]
